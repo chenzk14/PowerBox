@@ -6,13 +6,19 @@
          系统字体/显示大小变化时小组件字号会突然变大且不会自愈。 -->
     <dimen name="clock_time_text_size">65dp</dimen>
 
+    <!-- 时钟小组件：时/分自绘位图的目标字形高度。
+         48dp ≈ 旧方案 65dp 字号的数字字形实际高度（cap 高约 0.72em），视觉大小一致。
+         位图按字形紧贴边界裁切（无字体上下留白），由 ClockWidgetProvider 绘制。 -->
+    <dimen name="clock_time_bitmap_height">48dp</dimen>
+
     <!-- 时钟小组件：时与分之间的行间距。
-         负值用于收紧两行：字体本身带有 ascent/descent 留白，
-         单纯排两行会显得分得很开，用负 margin 把"分"往上提，贴近参考图效果。 -->
-    <dimen name="clock_time_line_gap">-22dp</dimen>
+         （历史：旧方案用 TextClock，字体自带 ascent/descent 留白，需要 -22dp 的
+         负 margin 把"分"往上提。现改为自绘位图，字形紧贴边界没有留白，
+         改用 4dp 的正间距，视觉上依旧贴近参考图效果。） -->
+    <dimen name="clock_time_line_gap">12dp</dimen>
 
     <!-- 时钟小组件：副文字（日期/星期/电量）大小（dp 原因同上） -->
-    <dimen name="clock_meta_text_size">13dp</dimen>
+    <dimen name="clock_meta_text_size">14dp</dimen>
 
     <!-- 时钟小组件：根布局内边距（参考图边距很小） -->
     <dimen name="clock_padding">6dp</dimen>
@@ -21,8 +27,16 @@
     <dimen name="clock_bg_radius">20dp</dimen>
 
     <!-- 时钟小组件：副文字与分之间的上边距。
-         两行时间本身自带 descent 留白，原本 1dp 会让副文字贴到组件底部；
-         这里用负值把副文字行整体上提（根布局是垂直居中，负 margin 会带动
-         整体重心，实际视觉上移约为该值的一半）。 -->
-    <dimen name="clock_meta_margin_top">-8dp</dimen>
+         （历史：旧方案两行时间是 TextClock，自带 descent 留白，用 -8dp 上提。
+         现在的"分"是紧致裁切的位图，字形直接贴到下边界，改为 4dp 正间距。） -->
+    <dimen name="clock_meta_margin_top">4dp</dimen>
+
+    <!-- 时钟小组件：时/分数字与底部信息行（日期/星期/电量）之间的间距。
+         配合布局里的固定高度 FrameLayout 占位使用；顶部还有一个 weight=1 的
+         弹性占位吸收组件剩余高度，所以组件拉高时这个间距保持不变。 -->
+    <dimen name="clock_time_meta_gap">8dp</dimen>
+
+    <!-- 时钟小组件：信息行（日期/星期/电量）底部的额外空隙，
+         与根布局 clock_padding（6dp，四周共用）叠加；只影响底部，不想留空隙可设 0dp -->
+    <dimen name="clock_meta_margin_bottom">6dp</dimen>
 </resources>

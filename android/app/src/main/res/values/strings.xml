@@ -7,7 +7,8 @@
     <string name="clock_widget_name">PowerBox 时钟</string>
     <string name="clock_widget_desc">2x2 时钟小组件，显示时间、日期、星期与电量百分比</string>
 
-    <!-- 时钟小组件：TextClock 的时间格式（由系统每分钟自动刷新，无需应用定时任务） -->
+    <!-- 时钟小组件的时间格式串：日期/星期仍由系统 TextClock 使用；
+         时/分由应用侧按此格式自绘位图（澎湃OS 4 丢弃 RemoteViews 反射动作后的方案） -->
     <!-- 时：24 小时制，两位（00-23） -->
     <string name="clock_format_hour">HH</string>
     <!-- 分：两位（00-59） -->

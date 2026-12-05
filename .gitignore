@@ -96,3 +96,5 @@ app.*.map.json
 .env
 .env.local
 .env.production
+/.workbuddy/
+/.screenshots/
