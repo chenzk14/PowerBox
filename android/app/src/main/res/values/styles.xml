@@ -59,25 +59,6 @@
         <item name="android:maxLines">1</item>
     </style>
 
-    <!-- 时钟小组件：时间主文字风格（参考图：极粗黑体，上时中分）。
-         重要：澎湃OS 4.0 的桌面 Launcher 会丢弃 XML 层的字体相关属性——
-         textScaleX、textStyle、textFontWeight 全部无效；@font/ 自定义字体也无法加载
-         （官方原版 Archivo Black 实测同样回退细体，APK 内文件与资源映射均完整）。
-         因此这里只用系统字体，字重/拉宽/加粗全部由 ClockWidgetProvider 通过
-         RemoteViews.setFloat / setInt 反射调用 View 方法实现（不会被 Launcher 丢弃），
-         且保留 TextClock 的自动走时。 -->
-    <style name="ClockWidgetTime">
-        <item name="android:layout_width">wrap_content</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:gravity">center</item>
-        <item name="android:maxLines">1</item>
-        <item name="android:textSize">@dimen/clock_time_text_size</item>
-        <item name="android:fontFamily">sans-serif-black</item>
-        <item name="android:textStyle">bold</item>
-        <item name="android:textColor">@color/clock_text</item>
-        <item name="android:includeFontPadding">false</item>
-    </style>
-
     <!-- 时钟小组件：副文字行容器（横向，包裹"日期/星期"与"电量"两段） -->
     <style name="ClockWidgetMetaRow">
         <item name="android:layout_width">wrap_content</item>
@@ -97,5 +78,7 @@
         <item name="android:maxLines">1</item>
         <item name="android:textSize">@dimen/clock_meta_text_size</item>
         <item name="android:textColor">@color/clock_subtext</item>
+        <!-- 去掉字体自带的上下留白：2x2 卡片高度紧张，避免日期行被挤出卡片 -->
+        <item name="android:includeFontPadding">false</item>
     </style>
 </resources>

@@ -1,42 +1,51 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 全局尺寸（电池/时钟小组件等），统一管理 -->
 <resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="SpUsage">
-    <!-- 时钟小组件：时间主文字大小（参考图：细体大字号）。
-         用 dp 而不是 sp：sp 会乘桌面进程的 fontScale，
-         系统字体/显示大小变化时小组件字号会突然变大且不会自愈。 -->
-    <dimen name="clock_time_text_size">65dp</dimen>
+    <!-- ════════════════════════════════════════════════════════════════
+         时钟小组件 · 时间数字字号三件套（调大小看这里，三个必须一起改）
 
-    <!-- 时钟小组件：时/分自绘位图的目标字形高度。
-         48dp ≈ 旧方案 65dp 字号的数字字形实际高度（cap 高约 0.72em），视觉大小一致。
-         位图按字形紧贴边界裁切（无字体上下留白），由 ClockWidgetProvider 绘制。 -->
-    <dimen name="clock_time_bitmap_height">48dp</dimen>
+         【为什么字号单独改不生效】
+         时/分文字被塞进固定高度的 FrameLayout 容器里，真正决定数字能显示
+         多大的，是容器高度（clock_time_line_height）而非字号本身。字号只是
+         "上限"：容器不够高时 Launcher 会把数字裁切/压回，所以只改字号
+         会看起来"没变化"。
 
-    <!-- 时钟小组件：时与分之间的行间距。
-         （历史：旧方案用 TextClock，字体自带 ascent/descent 留白，需要 -22dp 的
-         负 margin 把"分"往上提。现改为自绘位图，字形紧贴边界没有留白，
-         改用 4dp 的正间距，视觉上依旧贴近参考图效果。） -->
-    <dimen name="clock_time_line_gap">12dp</dimen>
+         【三个值的关系】
+         1. clock_time_text_size     字号（主控，改这个为准）
+         2. clock_time_line_height   容器行高 = 字号 × 0.775
+         3. clock_time_line_overlap  两行重叠量（负值），随字号同比缩放
+
+         【2x2 卡片天花板】
+         2x2 卡片内容高度约 125dp（density 3.0 下约 375px），扣掉底部
+         日期/电量行后，两行数字 + 行距大约能容纳到 100dp 左右字号；再大
+         会把"分"挤出卡片。想要更大的字：长按组件拉高到 2x3 / 3x2，再同步
+         放大下面三个值。
+         ════════════════════════════════════════════════════════════════ -->
+
+    <!-- ① 时间数字字号（主控） -->
+    <dimen name="clock_time_text_size">100dp</dimen>
+
+    <!-- ② 时/分每一行的容器高度 = 字号 × 0.775（当前 100dp → 78dp）。
+         TextClock 默认按字体行框（ascent+descent≈1.2em）占高，字体上下留白
+         会让两行间出现大片空白；放进这个固定高度容器、文字垂直居中后，
+         字体留白被裁在容器外，日期行才不被挤出卡片。 -->
+    <dimen name="clock_time_line_height">78dp</dimen>
+
+    <!-- ③ 时/分两行容器的重叠量（分容器的负 marginTop）。
+         分容器向上偏移 |该值| 与"时"重叠，绝对值越大重叠越多。
+         想重叠更多：调得更负（如 -22dp）；想分开：改成 0dp 或正值。 -->
+    <dimen name="clock_time_line_overlap">-18dp</dimen>
 
     <!-- 时钟小组件：副文字（日期/星期/电量）大小（dp 原因同上） -->
     <dimen name="clock_meta_text_size">14dp</dimen>
 
     <!-- 时钟小组件：根布局内边距（参考图边距很小） -->
-    <dimen name="clock_padding">6dp</dimen>
+    <dimen name="clock_padding">5dp</dimen>
 
     <!-- 时钟小组件：黑色圆角背景圆角半径 -->
-    <dimen name="clock_bg_radius">20dp</dimen>
+    <dimen name="clock_bg_radius">18dp</dimen>
 
-    <!-- 时钟小组件：副文字与分之间的上边距。
-         （历史：旧方案两行时间是 TextClock，自带 descent 留白，用 -8dp 上提。
-         现在的"分"是紧致裁切的位图，字形直接贴到下边界，改为 4dp 正间距。） -->
-    <dimen name="clock_meta_margin_top">4dp</dimen>
-
-    <!-- 时钟小组件：时/分数字与底部信息行（日期/星期/电量）之间的间距。
-         配合布局里的固定高度 FrameLayout 占位使用；顶部还有一个 weight=1 的
-         弹性占位吸收组件剩余高度，所以组件拉高时这个间距保持不变。 -->
-    <dimen name="clock_time_meta_gap">8dp</dimen>
-
-    <!-- 时钟小组件：信息行（日期/星期/电量）底部的额外空隙，
-         与根布局 clock_padding（6dp，四周共用）叠加；只影响底部，不想留空隙可设 0dp -->
-    <dimen name="clock_meta_margin_bottom">6dp</dimen>
+    <!-- 时钟小组件：副文字行上下边距（被 ClockWidgetMetaRow 样式引用） -->
+    <dimen name="clock_meta_margin_top">0dp</dimen>
+    <dimen name="clock_meta_margin_bottom">0dp</dimen>
 </resources>

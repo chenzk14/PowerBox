@@ -12,8 +12,9 @@ import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
-import android.os.PowerManager
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
@@ -32,9 +33,9 @@ import androidx.core.content.ContextCompat
  *    最小间隔 10 秒（充电时广播很密集，全量刷新会加重桌面重建 RemoteViews）。
  * 3. 开机后由 BatteryWidgetProvider / ClockWidgetProvider 的 BOOT_COMPLETED 启动本服务。
  * 4. 可选：按住一个 1x1 的全透明悬浮窗，进一步降低进程被系统回收的优先级。
- * 5. 监听系统 TIME_TICK（每分钟一次，与桌面 TextClock 同款走时机制），精准刷新
- *    时钟小组件的自绘时/分数字——非精确闹钟在休眠时会被系统合并延迟，会出现
- *    分钟级误差，TIME_TICK 不受闹钟策略限制，是实时走时的关键。
+ * 5. 时钟小组件走时：时/分/日期由 Launcher 进程内的 TextClock 自走时，本服务
+ *    不需要分钟级推送。只在电量变化、亮屏 / 解锁 / 按 Home 回桌面时强制刷新
+ *    一次电量等信息。
  *
  * 前台服务类型用 specialUse 而不是 dataSync：
  * Android 15/16 对 dataSync 有「24 小时内累计最多 6 小时」的硬限制，超时后系统
@@ -64,6 +65,30 @@ class BatteryMonitorService : Service() {
          * 电量/温度/电流这类慢变量 10 秒刷新一次完全够用。
          */
         private const val WIDGET_REFRESH_MIN_INTERVAL_MS = 10_000L
+
+        /**
+         * 亮屏/解锁/回桌面的强制推送去重窗口（毫秒）。
+         *
+         * SCREEN_ON 与 USER_PRESENT 在部分 ROM 上会几乎同时到达，300ms 内只推一次，
+         * 避免两次无意义的 updateAppWidget 叠加放大 Launcher 负担。
+         */
+        private const val WAKE_PUSH_DEDUP_MS = 300L
+
+        /**
+         * 恢复期补推延迟（毫秒）。
+         *
+         * Launcher 从后台/冻结状态恢复需要时间，亮屏瞬间推过去的 RemoteViews
+         * 可能还来不及落地。解冻完成后再补推一次，保证桌面可见时就是最新时间。
+         */
+        private const val REPUSH_DELAY_MS = 600L
+
+        /**
+         * 按 Home / 最近任务键时系统发送的广播（AOSP 自 1.0 起就有；API 31 起
+         * 标记 deprecated，但系统仍在发送，第三方只能接收、不能发送）。
+         * 用来感知"从其他应用切回桌面"，立即补推一次时钟。
+         */
+        @Suppress("DEPRECATION")
+        private const val ACTION_CLOSE_SYSTEM_DIALOGS = Intent.ACTION_CLOSE_SYSTEM_DIALOGS
     }
 
     private val NOTIFICATION_ID = 1001
@@ -75,6 +100,40 @@ class BatteryMonitorService : Service() {
 
     /** 时钟走时接收器：TIME_TICK / 改时间 / 改日期 / 改时区 */
     private lateinit var timeReceiver: BroadcastReceiver
+
+    /** 亮屏接收器：亮屏瞬间立即强制刷新一次 */
+    private lateinit var screenReceiver: BroadcastReceiver
+
+    /** 最近一次亮屏/解锁/回桌面强制推送的 elapsedRealtime，用于 300ms 内去重 */
+    private var lastWakePushElapsed = 0L
+
+    /**
+     * 恢复期补推任务：亮屏/解锁时 Launcher 可能还没完成解冻，
+     * 等它恢复后再推一次，把"解冻期间丢掉的那次更新"补上。
+     */
+    private val repushHandler = Handler(Looper.getMainLooper())
+
+    private val repushRunnable = Runnable {
+        ClockWidgetProvider.updateAll(this@BatteryMonitorService, force = true)
+    }
+
+    /**
+     * 立即把时钟小组件刷到最新（SCREEN_ON / USER_PRESENT / 回桌面共用）。
+     *
+     * 这里刻意无条件强推一次（force）：熄屏期间 Launcher 可能被冻结，
+     * 桌面手里可能还是旧内容。亮屏/解锁时强推让 Launcher 解冻后直接 bind
+     * 到正确时间；再延迟补推一次，抵消解冻期间丢掉的更新。
+     */
+    private fun ensureClockFresh(context: Context) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastWakePushElapsed > WAKE_PUSH_DEDUP_MS) {
+            lastWakePushElapsed = now
+            ClockWidgetProvider.updateAll(context, force = true)
+            // 恢复期补推：Launcher 解冻后再来一次，确保桌面可见时不会停在旧时间
+            repushHandler.removeCallbacks(repushRunnable)
+            repushHandler.postDelayed(repushRunnable, REPUSH_DELAY_MS)
+        }
+    }
 
     /** 上次刷新小组件的 elapsedRealtime；负值保证第一次电池广播一定放行 */
     private var lastWidgetRefreshElapsed = -WIDGET_REFRESH_MIN_INTERVAL_MS
@@ -109,25 +168,19 @@ class BatteryMonitorService : Service() {
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
 
-        // 时钟小组件实时走时：监听系统每分钟一次的 TIME_TICK（桌面 TextClock 就是
-        // 靠它走时，精准且不受 HyperOS 闹钟策略限制；非精确闹钟在休眠时会被系统
-        // 合并延迟，导致自绘的时/分数字出现分钟级误差）。
-        // 改时间/日期/时区时系统会暂停 TIME_TICK 并直接派发对应广播，一并监听，
-        // 保证改完时间立刻刷新。熄屏时组件不可见，跳过刷新省电，亮屏后下一个
-        // TIME_TICK（最多 1 分钟）会自动把时间追回来。
+        // 时钟走时：时/分/日期由 Launcher 进程内的 TextClock 自己走时，
+        // 应用侧不需要 TIME_TICK 推送。只需监听改时间/日期/时区事件，
+        // 保证改完时间立刻强制刷新一次（电量/日期兜底）。
         timeReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent?) {
                 when (intent?.action) {
-                    Intent.ACTION_TIME_TICK -> {
-                        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-                        if (pm.isInteractive) {
-                            ClockWidgetProvider.updateAll(context)
-                        }
-                    }
                     Intent.ACTION_TIME_CHANGED,
                     Intent.ACTION_DATE_CHANGED,
                     Intent.ACTION_TIMEZONE_CHANGED,
-                    -> ClockWidgetProvider.updateAll(context)
+                    -> {
+                        // 改时间/日期/时区：内容必须强制重推（去重 key 可能没变）
+                        ClockWidgetProvider.updateAll(context, force = true)
+                    }
                 }
             }
         }
@@ -135,13 +188,50 @@ class BatteryMonitorService : Service() {
             this,
             timeReceiver,
             IntentFilter().apply {
-                addAction(Intent.ACTION_TIME_TICK)
                 addAction(Intent.ACTION_TIME_CHANGED)
                 addAction(Intent.ACTION_DATE_CHANGED)
                 addAction(Intent.ACTION_TIMEZONE_CHANGED)
             },
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
+
+        // 亮屏瞬间 + 解锁完成双触发：
+        // - SCREEN_ON：亮屏时第一时间把最新电量/信息推给桌面（锁屏页就开推，
+        //   不等解锁）；
+        // - USER_PRESENT：解锁完成、桌面真正可见的时刻，再做一次校准；
+        // - CLOSE_SYSTEM_DIALOGS：从其他应用按 Home/最近任务切回桌面时系统会发
+        //   （reason=homekey），此时桌面刚回到前台，立即补推一次。
+        // ensureClockFresh 内部用 300ms 窗口去重 + 延迟补推，重复到达不再加重 Launcher。
+        screenReceiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent?) {
+                when (intent?.action) {
+                    Intent.ACTION_SCREEN_ON,
+                    Intent.ACTION_USER_PRESENT,
+                    -> ensureClockFresh(context)
+                    ACTION_CLOSE_SYSTEM_DIALOGS -> {
+                        // 只有按 Home / 最近任务回桌面才需要补推；通知栏、电源菜单等
+                        // 关闭系统对话框也会发这个广播，reason 不同，过滤掉避免无谓推送。
+                        val reason = intent?.getStringExtra("reason")
+                        if (reason == null || reason == "homekey" || reason == "recentapps") {
+                            ensureClockFresh(context)
+                        }
+                    }
+                }
+            }
+        }
+        ContextCompat.registerReceiver(
+            this,
+            screenReceiver,
+            IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
+                addAction(ACTION_CLOSE_SYSTEM_DIALOGS)
+            },
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+
+        // TextClock 在 Launcher 进程内自走时，只需在电量变化 / 亮屏 / 回桌面时刷新。
+        ClockWidgetProvider.updateAll(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -152,6 +242,7 @@ class BatteryMonitorService : Service() {
     }
 
     override fun onDestroy() {
+        repushHandler.removeCallbacks(repushRunnable)
         removeOverlay()
         try {
             unregisterReceiver(batteryReceiver)
@@ -160,6 +251,11 @@ class BatteryMonitorService : Service() {
         }
         try {
             unregisterReceiver(timeReceiver)
+        } catch (_: Exception) {
+            // 忽略
+        }
+        try {
+            unregisterReceiver(screenReceiver)
         } catch (_: Exception) {
             // 忽略
         }

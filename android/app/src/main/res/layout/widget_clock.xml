@@ -11,63 +11,76 @@
     android:clipChildren="false"
     android:clipToPadding="false">
 
-    <!-- 顶部弹性占位（weight=1）：与下方弹性占位等分剩余空间，把数字区
-         在"组件顶部～信息行"之间垂直居中；信息行则贴住底部，
-         消除整体居中时信息行下方出现的大片空白。
-         注意：必须用 FrameLayout 而不是裸 View——澎湃OS 4 的桌面小组件
-         渲染层不支持裸 View，会抛 InflateException（真机日志确认：
-         "Error inflating class View: Unsupported view type in widget layout"）。 -->
-    <FrameLayout
+    <!-- 数字区（时 + 分）占 4/5：两行各放一个固定高度容器，用负 margin 重叠 -->
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1" />
+        android:layout_weight="4"
+        android:orientation="vertical"
+        android:gravity="center_vertical"
+        android:clipChildren="false"
+        android:clipToPadding="false">
 
-    <!-- 上：时（00-23）
-         澎湃OS 4 后续更新把 RemoteViews 的 setFloat（setTextScaleX 拉宽）/
-         setInt（setPaintFlags 伪粗体）反射动作也丢弃了，XML 层的 textScaleX /
-         textStyle / 自定义字体更是早就被丢弃，所以时 / 分改为：
-         应用侧用 Paint 把数字画成"拉宽 + 究极粗"位图（ImageView 显示），
-         完全不走 Launcher 的文字渲染，走时由 WidgetRefreshReceiver 每分钟重画
-         （电量本就每分钟刷新）。
-         注：更早的方案曾用 TextClock 在 Launcher 进程里收 TIME_TICK 自动走时，
-         该机制仍保留给下面的日期 / 星期行。 -->
-    <ImageView
-        android:id="@+id/clock_hour"
-        android:layout_width="wrap_content"
-        android:layout_height="@dimen/clock_time_bitmap_height"
-        android:scaleType="fitCenter"
-        android:contentDescription="@string/clock_widget_name" />
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/clock_time_line_height"
+            android:clipChildren="false"
+            android:clipToPadding="false">
 
-    <!-- 中：分（00-59）。位图是按字形紧贴边界的紧致裁切（没有字体上下留白），
-         两行间距由原来的负 margin 改为小的正值，视觉上依旧贴近 -->
-    <ImageView
-        android:id="@+id/clock_minute"
-        android:layout_width="wrap_content"
-        android:layout_height="@dimen/clock_time_bitmap_height"
-        android:layout_marginTop="@dimen/clock_time_line_gap"
-        android:scaleType="fitCenter"
-        android:contentDescription="@string/clock_widget_name" />
+            <TextClock
+                android:id="@+id/clock_hour"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:format12Hour="@string/clock_format_hour"
+                android:format24Hour="@string/clock_format_hour"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:fontFamily="@font/honorsans_tc_heavy"
+                android:textStyle="bold"
+                android:textScaleX="1.18"
+                android:textFontWeight="900"
+                android:textColor="@color/clock_text"
+                android:textSize="@dimen/clock_time_text_size"
+                android:contentDescription="@string/clock_widget_name" />
+        </FrameLayout>
 
-    <!-- 数字区与信息行之间的固定间距：想要"分"和日期贴得更近/更远就调
-         @dimen/clock_time_meta_gap。不用 weight 弹性占位——组件被拉高时
-         弹性占位会把剩余空间全填在这里，导致数字和日期之间隔得很开；
-         改为固定间距后，剩余空间全部由顶部占位吸收（数字整体下移贴近日期）。 -->
-    <FrameLayout
-        android:layout_width="match_parent"
-        android:layout_height="@dimen/clock_time_meta_gap" />
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/clock_time_line_height"
+            android:layout_marginTop="@dimen/clock_time_line_overlap"
+            android:clipChildren="false"
+            android:clipToPadding="false">
 
-    <!-- 下：日期 + 星期 + 电量百分比，如 6日 周五 电量93% -->
-    <LinearLayout style="@style/ClockWidgetMetaRow">
+            <TextClock
+                android:id="@+id/clock_minute"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:format12Hour="@string/clock_format_minute"
+                android:format24Hour="@string/clock_format_minute"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:fontFamily="@font/honorsans_tc_heavy"
+                android:textStyle="bold"
+                android:textScaleX="1.18"
+                android:textFontWeight="900"
+                android:textColor="@color/clock_text"
+                android:textSize="@dimen/clock_time_text_size"
+                android:contentDescription="@string/clock_widget_name" />
+        </FrameLayout>
+    </LinearLayout>
 
-        <!-- 日期/星期：仍用 TextClock（Launcher 进程里收 TIME_TICK 自动重绘，
-             跨天、跨周会自动变化，不需要 PowerBox 进程存活） -->
+    <!-- 日期行占 1/5 高度 -->
+    <LinearLayout
+        style="@style/ClockWidgetMetaRow"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
         <TextClock
             style="@style/ClockWidgetMetaText"
             android:id="@+id/clock_date"
             android:format12Hour="@string/clock_format_date"
             android:format24Hour="@string/clock_format_date" />
 
-        <!-- 电量：电量变化慢，由定时刷新（WidgetRefreshReceiver）更新，初始占位 -->
         <TextView
             style="@style/ClockWidgetMetaText"
             android:id="@+id/clock_battery"
