@@ -13,6 +13,7 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
@@ -31,6 +32,9 @@ import androidx.core.content.ContextCompat
  *    最小间隔 10 秒（充电时广播很密集，全量刷新会加重桌面重建 RemoteViews）。
  * 3. 开机后由 BatteryWidgetProvider / ClockWidgetProvider 的 BOOT_COMPLETED 启动本服务。
  * 4. 可选：按住一个 1x1 的全透明悬浮窗，进一步降低进程被系统回收的优先级。
+ * 5. 监听系统 TIME_TICK（每分钟一次，与桌面 TextClock 同款走时机制），精准刷新
+ *    时钟小组件的自绘时/分数字——非精确闹钟在休眠时会被系统合并延迟，会出现
+ *    分钟级误差，TIME_TICK 不受闹钟策略限制，是实时走时的关键。
  *
  * 前台服务类型用 specialUse 而不是 dataSync：
  * Android 15/16 对 dataSync 有「24 小时内累计最多 6 小时」的硬限制，超时后系统
@@ -69,6 +73,9 @@ class BatteryMonitorService : Service() {
 
     private lateinit var batteryReceiver: BroadcastReceiver
 
+    /** 时钟走时接收器：TIME_TICK / 改时间 / 改日期 / 改时区 */
+    private lateinit var timeReceiver: BroadcastReceiver
+
     /** 上次刷新小组件的 elapsedRealtime；负值保证第一次电池广播一定放行 */
     private var lastWidgetRefreshElapsed = -WIDGET_REFRESH_MIN_INTERVAL_MS
 
@@ -101,6 +108,40 @@ class BatteryMonitorService : Service() {
             filter,
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
+
+        // 时钟小组件实时走时：监听系统每分钟一次的 TIME_TICK（桌面 TextClock 就是
+        // 靠它走时，精准且不受 HyperOS 闹钟策略限制；非精确闹钟在休眠时会被系统
+        // 合并延迟，导致自绘的时/分数字出现分钟级误差）。
+        // 改时间/日期/时区时系统会暂停 TIME_TICK 并直接派发对应广播，一并监听，
+        // 保证改完时间立刻刷新。熄屏时组件不可见，跳过刷新省电，亮屏后下一个
+        // TIME_TICK（最多 1 分钟）会自动把时间追回来。
+        timeReceiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent?) {
+                when (intent?.action) {
+                    Intent.ACTION_TIME_TICK -> {
+                        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                        if (pm.isInteractive) {
+                            ClockWidgetProvider.updateAll(context)
+                        }
+                    }
+                    Intent.ACTION_TIME_CHANGED,
+                    Intent.ACTION_DATE_CHANGED,
+                    Intent.ACTION_TIMEZONE_CHANGED,
+                    -> ClockWidgetProvider.updateAll(context)
+                }
+            }
+        }
+        ContextCompat.registerReceiver(
+            this,
+            timeReceiver,
+            IntentFilter().apply {
+                addAction(Intent.ACTION_TIME_TICK)
+                addAction(Intent.ACTION_TIME_CHANGED)
+                addAction(Intent.ACTION_DATE_CHANGED)
+                addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            },
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -114,6 +155,11 @@ class BatteryMonitorService : Service() {
         removeOverlay()
         try {
             unregisterReceiver(batteryReceiver)
+        } catch (_: Exception) {
+            // 忽略
+        }
+        try {
+            unregisterReceiver(timeReceiver)
         } catch (_: Exception) {
             // 忽略
         }

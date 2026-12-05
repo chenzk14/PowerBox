@@ -30,9 +30,11 @@ import java.util.Locale
  * - 日期 / 星期仍使用系统 TextClock 控件（Launcher 进程里收 TIME_TICK 自动重绘）。
  * - 时 / 分改为应用侧自绘位图：澎湃OS 4 后续更新把 RemoteViews 的 setFloat
  *   （setTextScaleX 拉宽）/ setInt（setPaintFlags 伪粗体）反射动作也丢弃了，
- *   只有把字画进位图才不依赖 Launcher 的文字渲染。走时由 WidgetRefreshReceiver
- *   每分钟触发 updateAll 重画（电量本来就是每分钟刷一次，时钟搭同一班车）。
- *   doze 下非精确闹钟可能延迟几分钟：熄屏时组件看不见，亮屏后下一次 tick 会立即追回。
+ *   只有把字画进位图才不依赖 Launcher 的文字渲染。
+ * - 自绘位图的走时：主通道是 BatteryMonitorService 前台服务里注册的 TIME_TICK
+ *   接收器（系统每分钟精准广播，与桌面 TextClock 同款机制，不受闹钟策略限制）；
+ *   WidgetTickScheduler 的每分钟闹钟保留作休眠期兜底（非精确闹钟会被系统合并，
+ *   熄屏时时钟不可见无影响，亮屏后 TIME_TICK 最多 1 分钟追回）。
  *   （更早的方案：时/分也用 TextClock + AlarmManager 每分钟刷新：Android 14+
  *   新安装应用的 SCHEDULE_EXACT_ALARM 默认不授予，setExactAndAllowWhileIdle
  *   抛 SecurityException，导致时间一直不动。）
@@ -247,6 +249,9 @@ class ClockWidgetProvider : AppWidgetProvider() {
         // 小组件添加/更新时，刷新并（重）排定时刷新
         WidgetTickScheduler.refreshSchedule(context)
         updateAll(context)
+        // 确保前台服务在跑：服务里注册的 TIME_TICK 接收器负责时/分数字的
+        // 每分钟精准走时（闹钟只是休眠期的兜底），组件存在就必须拉起服务
+        startMonitorService(context)
     }
 
     override fun onDisabled(context: Context) {
