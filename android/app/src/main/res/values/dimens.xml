@@ -12,7 +12,7 @@
 
          【三个值的关系】
          1. clock_time_text_size     字号（主控，改这个为准）
-         2. clock_time_line_height   容器行高 = 字号 × 0.775
+         2. clock_time_line_height   容器行高 = 字号 × 0.78
          3. clock_time_line_overlap  两行重叠量（负值），随字号同比缩放
 
          【2x2 卡片天花板】
@@ -23,18 +23,18 @@
          ════════════════════════════════════════════════════════════════ -->
 
     <!-- ① 时间数字字号（主控） -->
-    <dimen name="clock_time_text_size">100dp</dimen>
+    <dimen name="clock_time_text_size">58dp</dimen>
 
-    <!-- ② 时/分每一行的容器高度 = 字号 × 0.775（当前 100dp → 78dp）。
+    <!-- ② 时/分每一行的容器高度 = 字号 × 0.78（当前 90dp → 70dp）。
          TextClock 默认按字体行框（ascent+descent≈1.2em）占高，字体上下留白
          会让两行间出现大片空白；放进这个固定高度容器、文字垂直居中后，
          字体留白被裁在容器外，日期行才不被挤出卡片。 -->
-    <dimen name="clock_time_line_height">78dp</dimen>
+    <dimen name="clock_time_line_height">70dp</dimen>
 
     <!-- ③ 时/分两行容器的重叠量（分容器的负 marginTop）。
          分容器向上偏移 |该值| 与"时"重叠，绝对值越大重叠越多。
-         想重叠更多：调得更负（如 -22dp）；想分开：改成 0dp 或正值。 -->
-    <dimen name="clock_time_line_overlap">-18dp</dimen>
+         想重叠更多：调得更负（如 -12dp）；想分开：改成 0dp 或正值。 -->
+    <dimen name="clock_time_line_overlap">-8dp</dimen>
 
     <!-- 时钟小组件：副文字（日期/星期/电量）大小（dp 原因同上） -->
     <dimen name="clock_meta_text_size">14dp</dimen>
