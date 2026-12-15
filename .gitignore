@@ -65,9 +65,9 @@ app.*.map.json
 /android/app/.cxx/
 # Gradle wrapper：gradle-wrapper.properties 需要提交以锁定 Gradle 版本，
 # jar 与启动脚本由 Flutter 在构建时自动生成，因此不纳入版本控制
-/android/gradle/wrapper/gradle-wrapper.jar
-/android/gradlew
-/android/gradlew.bat
+# /android/gradle/wrapper/gradle-wrapper.jar
+# /android/gradlew
+# /android/gradlew.bat
 
 # Generated pluginRegistrant
 /**/GeneratedPluginRegistrant.java

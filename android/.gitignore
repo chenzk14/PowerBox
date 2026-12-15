@@ -1,9 +1,10 @@
-gradle-wrapper.jar
+# 随仓库提交，保证 clone 后可直接 flutter build
+# gradle-wrapper.jar
 /.gradle
 /.kotlin
 /captures/
-/gradlew
-/gradlew.bat
+# /gradlew
+# /gradlew.bat
 /local.properties
 GeneratedPluginRegistrant.java
 .cxx/

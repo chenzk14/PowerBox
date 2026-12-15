@@ -3,6 +3,7 @@ import 'package:encrypt/encrypt.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/express_model.dart';
 import '../models/express_parse_rule.dart';
+import 'secret_key_store.dart';
 
 /// 快递数据的本地加密存储
 ///
@@ -17,26 +18,19 @@ class ExpressStorage {
   static late Encrypter _encrypter;
   static late IV _iv;
 
+  /// 最近一次 loadEntries 是否解密失败。
+  /// 解密失败时禁止保存，避免用空列表覆盖仍然完好的密文。
+  static bool _loadFailed = false;
+
   static Future<void> _initialize() async {
-    final prefs = await SharedPreferences.getInstance();
+    final keys = await SecretKeyStore.loadOrCreate(
+      namespace: 'express',
+      legacyKeyPref: _encryptionKeyKey,
+      legacyIvPref: _encryptionIvKey,
+    );
 
-    String? keyBase64 = prefs.getString(_encryptionKeyKey);
-    String? ivBase64 = prefs.getString(_encryptionIvKey);
-
-    if (keyBase64 == null || ivBase64 == null) {
-      final key = Key.fromSecureRandom(32);
-      final iv = IV.fromSecureRandom(16);
-
-      keyBase64 = base64.encode(key.bytes);
-      ivBase64 = base64.encode(iv.bytes);
-
-      await prefs.setString(_encryptionKeyKey, keyBase64);
-      await prefs.setString(_encryptionIvKey, ivBase64);
-    }
-
-    final key = Key(base64.decode(keyBase64));
-    _iv = IV(base64.decode(ivBase64));
-    _encrypter = Encrypter(AES(key, mode: AESMode.cbc));
+    _iv = keys.iv;
+    _encrypter = Encrypter(AES(keys.key, mode: AESMode.cbc));
   }
 
   static Future<List<ExpressEntry>> loadEntries() async {
@@ -46,6 +40,7 @@ class ExpressStorage {
     final encryptedData = prefs.getString(_expressKey);
 
     if (encryptedData == null || encryptedData.isEmpty) {
+      _loadFailed = false;
       return [];
     }
 
@@ -55,6 +50,7 @@ class ExpressStorage {
       final jsonData = json.decode(decrypted) as List<dynamic>;
 
       final entries = jsonData.map((e) => ExpressEntry.fromJson(e)).toList();
+      _loadFailed = false;
       // 未取件排前面，同状态按更新时间倒序
       entries.sort((a, b) {
         if (a.isPicked != b.isPicked) return a.isPicked ? 1 : -1;
@@ -63,11 +59,16 @@ class ExpressStorage {
       return entries;
     } catch (e) {
       print('加载快递数据失败: $e');
+      _loadFailed = true;
       return [];
     }
   }
 
   static Future<void> saveEntries(List<ExpressEntry> entries) async {
+    // 上一步加载失败时禁止保存，避免用空列表覆盖仍然完好的密文
+    if (_loadFailed) {
+      throw Exception('快递数据未能解密，为避免覆盖原始数据已阻止保存');
+    }
     await _initialize();
 
     final prefs = await SharedPreferences.getInstance();

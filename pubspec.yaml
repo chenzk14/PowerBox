@@ -22,6 +22,8 @@ dependencies:
   open_file: ^3.3.2  # 用于打开APK文件安装
   package_info_plus: ^8.0.0  # 用于获取App版本信息
   encrypt: ^5.0.3  # 用于密码加密存储
+  flutter_secure_storage: ^9.2.4  # keep AES keys in Android Keystore
+  crypto: ^3.0.7  # PBKDF2 for backup password
   local_auth: ^2.3.0  # 用于本地生物识别/密码认证
   url_launcher: ^6.3.3
   font_awesome_flutter: ^11.0.0  # 本地品牌图标库，补充 Simple Icons 缺失的品牌

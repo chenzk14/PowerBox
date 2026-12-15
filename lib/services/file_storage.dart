@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import '../models/event_model.dart';
+import 'backup_crypto.dart';
 
 class FileStorage {
   static const String _fileName = 'powerbox.json';
@@ -182,6 +183,8 @@ class FileStorage {
   }
 
   // 导出密码数据到公共下载目录
+  // 注意：这两个旧导出方法会把明文密钥写进公共目录，当前已没有调用方；
+  // 新备份流程使用 backupAll + BackupCrypto，请勿再调用。
   static Future<File> exportPasswordDataToInternalStorage(Map<String, String> data) async {
     try {
       final directory = await _exportDirectory;
@@ -202,6 +205,7 @@ class FileStorage {
   }
 
   // 导出密码数据到指定文件（加密数据+密钥+IV）
+  // 注意：会写出明文密钥，当前没有调用方，勿再使用。
   static Future<File> exportPasswordDataToFile(Map<String, String> data) async {
     try {
       final directory = await _exportDirectory;
@@ -324,25 +328,26 @@ class FileStorage {
   }
 
   /// 备份打卡和密码数据到公共下载目录，合并成一个 JSON 文件。
+  /// 密码部分用备份口令重新加密，文件里不出现任何明文密钥。
   /// 返回生成的文件路径。
   static Future<String> backupAll({
     required List<Event> events,
-    required Map<String, String> passwordData,
+    required String passwordPlainJson,
+    required String backupPassword,
   }) async {
     final directory = await _backupDirectory;
     final now = DateTime.now();
 
-    // 打卡和密码写在同一个文件里，密码部分仍然是加密后的内容
+    // 打卡数据保持明文（便于排查），密码数据用口令加密
     final file = File(
       '${directory.path}/PowerBox_Backup_${_formatTimestamp(now)}.json',
     );
     await file.writeAsString(json.encode({
-      'version': '2.0',
+      'version': '3.0',
       'exportedAt': now.toIso8601String(),
       'events': events.map((event) => event.toJson()).toList(),
-      'passwords': passwordData['passwords'] ?? '',
-      'encryptionKey': passwordData['encryptionKey'] ?? '',
-      'encryptionIv': passwordData['encryptionIv'] ?? '',
+      'passwordCipher':
+          BackupCrypto.encrypt(passwordPlainJson, backupPassword),
     }));
 
     return file.path;
@@ -386,6 +391,12 @@ class FileStorage {
         'encryptionKey': (decoded['encryptionKey'] ?? '').toString(),
         'encryptionIv': (decoded['encryptionIv'] ?? '').toString(),
       };
+    }
+
+    final passwordCipher = decoded['passwordCipher'];
+    if (BackupCrypto.isEncryptedPayload(passwordCipher)) {
+      result['passwordCipher'] =
+          Map<String, dynamic>.from(passwordCipher as Map);
     }
 
     return result;

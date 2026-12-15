@@ -10,7 +10,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 class UpdateService {
   // GitHub仓库信息
   static const String _owner = 'chenzk14';
-  static const String _repo = 'todo_list_app';
+  static const String _repo = 'PowerBox';
   
   // GitHub Releases API地址
   static String get _apiUrl => 
@@ -56,8 +56,16 @@ class UpdateService {
         String? downloadUrl;
         String? fileName;
         
-        if (data['assets'] != null && (data['assets'] as List).isNotEmpty) {
-          final asset = data['assets'][0];
+        if (data['assets'] is List && (data['assets'] as List).isNotEmpty) {
+          // 优先挑 apk 资产，避免第一个资产是源码包或校验文件
+          final assets = (data['assets'] as List).cast<Map<String, dynamic>>();
+          final asset = assets.firstWhere(
+            (item) => (item['name'] ?? '')
+                .toString()
+                .toLowerCase()
+                .endsWith('.apk'),
+            orElse: () => assets.first,
+          );
           downloadUrl = asset['browser_download_url'];
           fileName = asset['name'];
         }
@@ -81,8 +89,8 @@ class UpdateService {
 
   /// 比较版本号，判断version1是否比version2新
   static bool _isNewerVersion(String version1, String version2) {
-    final v1Parts = version1.split('.').map(int.parse).toList();
-    final v2Parts = version2.split('.').map(int.parse).toList();
+    final v1Parts = _parseVersionParts(version1);
+    final v2Parts = _parseVersionParts(version2);
     
     // 补齐长度
     while (v1Parts.length < v2Parts.length) {
@@ -98,6 +106,19 @@ class UpdateService {
     }
     
     return false;
+  }
+
+  /// 解析版本号里的数字段，遇到非数字段（如 -beta）立即停止。
+  /// 这样 "V1.0.22"、"1.0.22-beta.1" 都不会因为 int.parse 抛异常。
+  static List<int> _parseVersionParts(String version) {
+    final cleaned = version.trim().replaceFirst(RegExp(r'^[Vv]'), '');
+    final parts = <int>[];
+    for (final segment in cleaned.split('.')) {
+      final match = RegExp(r'^\d+').firstMatch(segment);
+      if (match == null) break;
+      parts.add(int.parse(match.group(0)!));
+    }
+    return parts;
   }
 
   /// 下载APK文件
@@ -119,38 +140,63 @@ class UpdateService {
       }
       final savePath = '${tempDir.path}/$fileName';
       
-      // 创建HTTP请求
-      final request = http.Request('GET', Uri.parse(downloadUrl));
-      final response = await http.Client().send(request);
-      
-      if (response.statusCode != 200) {
-        print('下载失败: ${response.statusCode}');
-        return null;
-      }
-      
-      // 获取文件大小
-      final contentLength = response.contentLength ?? 0;
-      int receivedBytes = 0;
-      
-      // 创建文件
-      final file = File(savePath);
-      final sink = file.openWrite();
-      
-      // 监听下载进度
-      await for (final chunk in response.stream) {
-        sink.add(chunk);
-        receivedBytes += chunk.length;
+      // 创建HTTP请求（超时 + 显式关闭客户端，避免连接泄漏）
+      final client = http.Client();
+      IOSink? sink;
+      try {
+        final request = http.Request('GET', Uri.parse(downloadUrl));
+        final response = await client
+            .send(request)
+            .timeout(const Duration(seconds: 30));
         
-        if (contentLength > 0 && onProgress != null) {
-          onProgress(receivedBytes / contentLength);
+        if (response.statusCode != 200) {
+          print('下载失败: ${response.statusCode}');
+          return null;
         }
+        
+        // 获取文件大小
+        final contentLength = response.contentLength ?? 0;
+        int receivedBytes = 0;
+        
+        // 创建文件
+        final file = File(savePath);
+        sink = file.openWrite();
+        
+        // 监听下载进度
+        await for (final chunk in response.stream
+            .timeout(const Duration(seconds: 60))) {
+          sink.add(chunk);
+          receivedBytes += chunk.length;
+          
+          if (contentLength > 0 && onProgress != null) {
+            onProgress(receivedBytes / contentLength);
+          }
+        }
+        
+        await sink.flush();
+        await sink.close();
+        sink = null;
+        
+        // 大小校验：下载不完整时不要交给安装器
+        if (contentLength > 0 && receivedBytes != contentLength) {
+          print('下载不完整: $receivedBytes/$contentLength');
+          try {
+            await file.delete();
+          } catch (_) {}
+          return null;
+        }
+        
+        print('下载完成: $savePath');
+        return savePath;
+      } finally {
+        // 异常中断时也要关闭文件句柄，否则下次无法覆盖写入
+        if (sink != null) {
+          try {
+            await sink.close();
+          } catch (_) {}
+        }
+        client.close();
       }
-      
-      await sink.flush();
-      await sink.close();
-      
-      print('下载完成: $savePath');
-      return savePath;
     } catch (e) {
       print('下载异常: $e');
       return null;

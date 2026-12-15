@@ -5,6 +5,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../models/event_model.dart';
+import '../../services/backup_crypto.dart';
 import '../../services/file_storage.dart';
 import '../../services/local_storage.dart';
 import '../../utils/toast_util.dart';
@@ -242,6 +243,89 @@ class DataManagementPageState extends State<DataManagementPage>
     );
   }
 
+  /// 备份口令输入框：导出时需要二次确认，导入时只需输入一次。
+  /// 返回 null 表示用户取消。
+  Future<String?> _promptBackupPassword({required bool confirm}) async {
+    final passwordController = TextEditingController();
+    final confirmController = TextEditingController();
+    var errorText = '';
+
+    final result = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: Text(confirm ? '设置备份口令' : '输入备份口令'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    confirm
+                        ? '密码数据会用该口令加密后写入备份文件，文件里不保存口令。\n\n'
+                          '恢复密码库时必须输入同一口令；口令至少 6 位，'
+                          '请自行记牢，忘记后无法恢复。'
+                        : '该备份文件的密码数据已用口令加密，'
+                          '请输入导出时设置的口令。',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: Color(0xFF8E8E93),
+                      height: 1.5,
+                    ),
+                  ),
+                  SizedBox(height: 12),
+                  TextField(
+                    controller: passwordController,
+                    obscureText: true,
+                    autofocus: true,
+                    decoration: InputDecoration(
+                      labelText: '备份口令',
+                      errorText: errorText.isEmpty ? null : errorText,
+                    ),
+                  ),
+                  if (confirm) ...[
+                    SizedBox(height: 8),
+                    TextField(
+                      controller: confirmController,
+                      obscureText: true,
+                      decoration: InputDecoration(labelText: '确认口令'),
+                    ),
+                  ],
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: Text('取消'),
+                ),
+                TextButton(
+                  onPressed: () {
+                    final value = passwordController.text;
+                    if (value.length < 6) {
+                      setDialogState(() => errorText = '口令至少 6 位');
+                      return;
+                    }
+                    if (confirm && value != confirmController.text) {
+                      setDialogState(() => errorText = '两次输入的口令不一致');
+                      return;
+                    }
+                    Navigator.pop(dialogContext, value);
+                  },
+                  child: Text(confirm ? '确定' : '解密'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    passwordController.dispose();
+    confirmController.dispose();
+    return result;
+  }
+
   /// 备份打卡和密码数据到公共下载目录，合并成一个 JSON 文件
   Future<void> _backupAllData() async {
     setState(() {
@@ -256,13 +340,23 @@ class DataManagementPageState extends State<DataManagementPage>
         return;
       }
 
+      // 先解密出密码明文，解密失败时不要产出残缺备份
+      final passwordJson = await PasswordStorage.exportPlainJson();
+
+      if (!mounted) return;
+      final backupPassword = await _promptBackupPassword(confirm: true);
+      if (backupPassword == null) return;
+
       final events = await LocalStorage.loadEvents();
-      final passwordData = await PasswordStorage.exportPasswordData();
       final path = await FileStorage.backupAll(
         events: events,
-        passwordData: passwordData,
+        passwordPlainJson: passwordJson,
+        backupPassword: backupPassword,
       );
-      _showBackupToast('数据已备份到下载目录：${path.split('/').last}');
+      _showBackupToast(
+        '数据已备份到下载目录：${path.split('/').last}\n'
+        '请牢记备份口令，忘记后无法恢复密码数据',
+      );
     } catch (e) {
       _showBackupToast('备份失败: $e');
     } finally {
@@ -307,10 +401,27 @@ class DataManagementPageState extends State<DataManagementPage>
       final parsed = FileStorage.parseBackupContent(contents);
       final events = parsed['events'] as List<Event>?;
       final passwordData = parsed['passwordData'] as Map<String, String>?;
+      final passwordCipher =
+          parsed['passwordCipher'] as Map<String, dynamic>?;
 
-      if (events == null && passwordData == null) {
+      if (events == null && passwordData == null && passwordCipher == null) {
         _showBackupToast('文件格式不正确');
         return;
+      }
+
+      // 新版备份的密码数据用口令加密，先让用户输入口令解密
+      String? passwordPlainJson;
+      if (passwordCipher != null) {
+        if (!mounted) return;
+        final backupPassword = await _promptBackupPassword(confirm: false);
+        if (backupPassword == null) return;
+        try {
+          passwordPlainJson =
+              BackupCrypto.decrypt(passwordCipher, backupPassword);
+        } catch (e) {
+          _showBackupToast('备份口令不正确，或文件已损坏');
+          return;
+        }
       }
 
       if (!mounted) return;
@@ -321,7 +432,7 @@ class DataManagementPageState extends State<DataManagementPage>
           content: Text(
             '将导入：\n'
             '${events != null ? '· 打卡数据 ${events.length} 条\n' : ''}'
-            '${passwordData != null ? '· 密码数据\n' : ''}'
+            '${passwordCipher != null || passwordData != null ? '· 密码数据\n' : ''}'
             '\n导入会覆盖当前对应的数据，是否继续？',
           ),
           actions: [
@@ -341,7 +452,9 @@ class DataManagementPageState extends State<DataManagementPage>
       if (events != null) {
         await LocalStorage.saveEvents(events);
       }
-      if (passwordData != null) {
+      if (passwordPlainJson != null) {
+        await PasswordStorage.importPlainJson(passwordPlainJson);
+      } else if (passwordData != null) {
         await PasswordStorage.importPasswordData(passwordData);
       }
 
