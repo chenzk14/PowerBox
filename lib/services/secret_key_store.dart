@@ -26,8 +26,29 @@ class SecretKeyStore {
     aOptions: AndroidOptions(encryptedSharedPreferences: true),
   );
 
+  /// 进程内密钥缓存：flutter_secure_storage（Keystore）读取要走平台通道，
+  /// 单次几十到上百毫秒。密钥在一次运行内不会变，缓存后加解密操作即可秒级完成。
+  static final Map<String, SecretKeys> _cache = {};
+
   /// 读取指定命名空间的密钥；缺失时生成，旧位置有值则先迁移。
   static Future<SecretKeys> loadOrCreate({
+    required String namespace,
+    required String legacyKeyPref,
+    required String legacyIvPref,
+  }) async {
+    final cached = _cache[namespace];
+    if (cached != null) return cached;
+
+    final keys = await _loadFromStorage(
+      namespace: namespace,
+      legacyKeyPref: legacyKeyPref,
+      legacyIvPref: legacyIvPref,
+    );
+    _cache[namespace] = keys;
+    return keys;
+  }
+
+  static Future<SecretKeys> _loadFromStorage({
     required String namespace,
     required String legacyKeyPref,
     required String legacyIvPref,
@@ -109,6 +130,8 @@ class SecretKeyStore {
       await prefs.setString(legacyKeyPref, keyBase64);
       await prefs.setString(legacyIvPref, ivBase64);
     }
+    // 覆盖了密钥，必须让缓存失效，否则旧密钥还在内存里解不开新密文
+    _cache.remove(namespace);
   }
 
   static Future<void> clear({required String namespace}) async {
@@ -118,6 +141,7 @@ class SecretKeyStore {
     } catch (e) {
       print('清理安全存储失败: $e');
     }
+    _cache.remove(namespace);
   }
 
   static String _secureName(String namespace, String suffix) {

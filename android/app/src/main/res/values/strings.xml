@@ -6,6 +6,8 @@
     <string name="battery_widget_desc">在桌面显示实时电池容量、健康度与充电功率</string>
     <string name="clock_widget_name">PowerBox 时钟</string>
     <string name="clock_widget_desc">2x2 时钟小组件，显示时间、日期、星期与电量百分比</string>
+    <string name="express_widget_name">PowerBox 快递</string>
+    <string name="express_widget_desc">2x2 待取快递小组件，桌面直看取件码并支持一键跳转来源应用</string>
 
     <!-- 时钟小组件的时间格式串：时/分/日期/星期均由系统 TextClock 在 Launcher 进程内格式化 -->
     <!-- 时：24 小时制，两位（00-23） -->

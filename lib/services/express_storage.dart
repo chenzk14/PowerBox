@@ -3,6 +3,7 @@ import 'package:encrypt/encrypt.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/express_model.dart';
 import '../models/express_parse_rule.dart';
+import 'express_widget_service.dart';
 import 'secret_key_store.dart';
 
 /// 快递数据的本地加密存储
@@ -80,6 +81,7 @@ class ExpressStorage {
     final encryptedBase64 = base64.encode(encrypted.bytes);
 
     await prefs.setString(_expressKey, encryptedBase64);
+    ExpressWidgetService.syncFromEntries(entries);
   }
 
   static Future<void> addEntry(ExpressEntry entry) async {
@@ -307,5 +309,6 @@ class ExpressStorage {
   ) async {
     final jsonData = platforms.map((e) => e.toJson()).toList();
     await prefs.setString(_expressPlatformsKey, json.encode(jsonData));
+    ExpressWidgetService.refresh();
   }
 }

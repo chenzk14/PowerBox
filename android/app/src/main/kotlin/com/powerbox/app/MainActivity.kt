@@ -166,7 +166,7 @@ class MainActivity : FlutterFragmentActivity() {
             }
         }
 
-        // 快递来源平台跳转通道
+        // 快递来源平台跳转与桌面小组件同步通道
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, EXPRESS_CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -174,6 +174,11 @@ class MainActivity : FlutterFragmentActivity() {
                         val packageName = call.argument<String>("packageName")?.trim().orEmpty()
                         val deepLink = call.argument<String>("deepLink")?.trim().orEmpty()
                         result.success(openExpressApp(packageName, deepLink))
+                    }
+                    "updateExpressWidget" -> {
+                        val itemsJson = call.argument<String>("itemsJson") ?: "[]"
+                        ExpressWidgetProvider.syncEntries(applicationContext, itemsJson)
+                        result.success(true)
                     }
                     else -> result.notImplemented()
                 }

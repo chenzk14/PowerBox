@@ -6,16 +6,40 @@ import 'pages/check_in/home_page.dart';
 import 'pages/password/password_manager_page.dart';
 import 'services/battery_widget_service.dart';
 import 'services/express_clipboard_service.dart';
+import 'services/express_widget_service.dart';
 import 'services/shortcut_service.dart';
 import 'services/update_service.dart';
 
 /// 全局导航 key：桌面快捷方式跳转时使用，避免拿不到 context
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 
+/// 应用前后台切换观察者：离开 app（界面即将被遮挡、桌面即将可见）时补推小组件。
+///
+/// 背景：澎湃OS 4 桌面对后台期间收到的 updateAppWidget 可能延迟应用，
+/// 表现为"app 里新增快递后回到桌面，小组件还是旧数据"。在 hidden 时机
+/// 补推两次（300ms / 1.5s），让数据在回到桌面的瞬间就是最新值。
+/// refresh 内部读最新数据，幂等重复推送无副作用。
+class _WidgetSyncLifecycleObserver with WidgetsBindingObserver {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.hidden) {
+      Future.delayed(
+        const Duration(milliseconds: 300),
+        ExpressWidgetService.refresh,
+      );
+      Future.delayed(
+        const Duration(milliseconds: 1500),
+        ExpressWidgetService.refresh,
+      );
+    }
+  }
+}
+
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   ShortcutService.init();
   ShortcutService.actionStream.listen(_handleShortcutAction);
+  WidgetsBinding.instance.addObserver(_WidgetSyncLifecycleObserver());
   runApp(MyApp());
 
   // 冷启动：首帧之后主动拉取原生缓存的快捷方式动作
@@ -26,8 +50,9 @@ void main() {
     }
   });
 
-  // 冷启动时顺便刷新一次桌面电池小组件
+  // 冷启动时顺便刷新一次桌面电池与快递小组件
   BatteryWidgetService.refreshWidget();
+  ExpressWidgetService.refresh();
 }
 
 /// 处理桌面快捷方式跳转

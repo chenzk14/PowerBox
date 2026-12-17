@@ -113,6 +113,20 @@
                 android:resource="@xml/widget_clock_info" />
         </receiver>
 
+        <!-- PowerBox 快递桌面小组件 -->
+        <receiver
+            android:name=".ExpressWidgetProvider"
+            android:exported="true"
+            android:label="@string/express_widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.powerbox.app.ACTION_EXPRESS_WIDGET_OPEN_SOURCE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_express_info" />
+        </receiver>
+
         <!-- 每分钟触发一次，刷新时钟/电池小组件 -->
         <receiver
             android:name=".WidgetRefreshReceiver"
