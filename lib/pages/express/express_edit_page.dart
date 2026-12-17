@@ -5,14 +5,18 @@ import '../../services/express_storage.dart';
 import '../../utils/express_parser.dart';
 import '../../utils/toast_util.dart';
 import '../../widgets/page_back_button.dart';
+import 'express_platforms_page.dart';
 import 'express_rules_page.dart';
 
 /// 新增/编辑快递记录
 class ExpressEditPage extends StatefulWidget {
-  const ExpressEditPage({super.key, this.entry});
+  const ExpressEditPage({super.key, this.entry, this.initialParseResult});
 
   /// 为空表示新增
   final ExpressEntry? entry;
+
+  /// 从剪贴板智能提示进入时的预填解析结果
+  final ExpressParseResult? initialParseResult;
 
   @override
   State<ExpressEditPage> createState() => _ExpressEditPageState();
@@ -23,6 +27,9 @@ class _ExpressEditPageState extends State<ExpressEditPage> {
   late final TextEditingController _codeController;
   late final TextEditingController _stationController;
   late final TextEditingController _phoneTailController;
+  late final TextEditingController _noteController;
+  String _selectedSource = '';
+  List<ExpressPlatform> _platforms = [];
   bool _saving = false;
 
   bool get _isEditing => widget.entry != null;
@@ -31,10 +38,30 @@ class _ExpressEditPageState extends State<ExpressEditPage> {
   void initState() {
     super.initState();
     final entry = widget.entry;
-    _nameController = TextEditingController(text: entry?.name ?? '');
-    _codeController = TextEditingController(text: entry?.code ?? '');
-    _stationController = TextEditingController(text: entry?.station ?? '');
-    _phoneTailController = TextEditingController(text: entry?.phoneTail ?? '');
+    final initial = widget.initialParseResult;
+    _nameController = TextEditingController(
+      text: entry?.name ?? initial?.name ?? '',
+    );
+    _codeController = TextEditingController(
+      text: entry?.code ?? initial?.code ?? '',
+    );
+    _stationController = TextEditingController(
+      text: entry?.station ?? initial?.station ?? '',
+    );
+    _phoneTailController = TextEditingController(
+      text: entry?.phoneTail ?? initial?.phoneTail ?? '',
+    );
+    _noteController = TextEditingController(
+      text: entry?.note ?? '',
+    );
+    _selectedSource = (entry?.source ?? initial?.source ?? '').trim();
+    _loadPlatforms();
+  }
+
+  Future<void> _loadPlatforms() async {
+    final platforms = await ExpressStorage.loadEnabledPlatforms();
+    if (!mounted) return;
+    setState(() => _platforms = platforms);
   }
 
   @override
@@ -43,6 +70,7 @@ class _ExpressEditPageState extends State<ExpressEditPage> {
     _codeController.dispose();
     _stationController.dispose();
     _phoneTailController.dispose();
+    _noteController.dispose();
     super.dispose();
   }
 
@@ -55,7 +83,12 @@ class _ExpressEditPageState extends State<ExpressEditPage> {
     }
 
     final rules = await ExpressStorage.loadEnabledRules();
-    final result = parseExpressTextWithRules(text, rules);
+    final platforms = await ExpressStorage.loadEnabledPlatforms();
+    final result = parseExpressTextWithRules(
+      text,
+      rules,
+      platforms: platforms,
+    );
     if (result.isEmpty) {
       if (mounted) showToast(context, '未能识别出快递信息');
       return;
@@ -65,7 +98,15 @@ class _ExpressEditPageState extends State<ExpressEditPage> {
       if (result.name.isNotEmpty) _nameController.text = result.name;
       if (result.code.isNotEmpty) _codeController.text = result.code;
       if (result.station.isNotEmpty) _stationController.text = result.station;
-      if (result.phoneTail.isNotEmpty) _phoneTailController.text = result.phoneTail;
+      if (result.phoneTail.isNotEmpty) {
+        _phoneTailController.text = result.phoneTail;
+      }
+      if (result.source.isNotEmpty) {
+        _selectedSource = result.source;
+      }
+      if (result.address.isNotEmpty && _noteController.text.trim().isEmpty) {
+        _noteController.text = result.address;
+      }
     });
 
     final hint = result.usedRuleName != null
@@ -91,8 +132,9 @@ class _ExpressEditPageState extends State<ExpressEditPage> {
         name: name,
         code: code,
         station: _stationController.text.trim(),
+        source: _selectedSource.trim(),
         phoneTail: _phoneTailController.text.trim(),
-        // 新增/编辑均默认未取件
+        note: _noteController.text.trim(),
         isPicked: false,
       );
 
@@ -117,9 +159,19 @@ class _ExpressEditPageState extends State<ExpressEditPage> {
       context,
       MaterialPageRoute(builder: (context) => const ExpressRulesPage()),
     );
+    if (changed == true && mounted) {
+      showToast(context, '规则已更新');
+    }
+  }
+
+  /// 跳转平台跳转配置
+  Future<void> _openPlatforms() async {
+    final changed = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (context) => const ExpressPlatformsPage()),
+    );
     if (changed == true) {
-      // 规则变更无需重新加载，仅提示
-      if (mounted) showToast(context, '规则已更新');
+      await _loadPlatforms();
     }
   }
 
@@ -137,12 +189,10 @@ class _ExpressEditPageState extends State<ExpressEditPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // 规则编辑入口（位于原来剪贴板识别卡片的位置）
-                    _buildRuleEntryCard(),
+                    _buildConfigEntryRow(),
                     const SizedBox(height: 16),
                     _buildFormCard(),
                     const SizedBox(height: 24),
-                    // 底部操作行：左边剪贴板识别，右边保存（放在表单下方，随页面滚动）
                     _buildBottomBar(),
                   ],
                 ),
@@ -176,13 +226,42 @@ class _ExpressEditPageState extends State<ExpressEditPage> {
     );
   }
 
-  /// 规则编辑入口卡片（位于页面顶部）
-  Widget _buildRuleEntryCard() {
+  /// 顶部配置入口：解析规则 + 平台跳转配置
+  Widget _buildConfigEntryRow() {
+    return Row(
+      children: [
+        Expanded(
+          child: _buildConfigCard(
+            icon: Icons.tune,
+            title: '解析规则',
+            subtitle: '自定义短信正则',
+            onTap: _openRules,
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: _buildConfigCard(
+            icon: Icons.open_in_new,
+            title: '平台跳转',
+            subtitle: '配置淘宝/京东等',
+            onTap: _openPlatforms,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildConfigCard({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+  }) {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: _openRules,
+      onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(12),
@@ -190,29 +269,29 @@ class _ExpressEditPageState extends State<ExpressEditPage> {
         ),
         child: Row(
           children: [
-            const Icon(
-              Icons.tune,
-              size: 22,
-              color: Color(0xFF333333),
-            ),
-            const SizedBox(width: 16),
-            const Expanded(
+            Icon(icon, size: 20, color: const Color(0xFF333333)),
+            const SizedBox(width: 10),
+            Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '剪切板识别不准确？自定义解析规则',
-                    style: TextStyle(
-                      fontSize: 15,
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 14,
                       fontWeight: FontWeight.w600,
                       color: Color(0xFF333333),
                     ),
                   ),
-                  SizedBox(height: 2),
+                  const SizedBox(height: 2),
                   Text(
-                    '自定义短信正则，适配不同快递格式',
-                    style: TextStyle(
-                      fontSize: 13,
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 11,
                       color: Color(0xFF8E8E93),
                     ),
                   ),
@@ -221,7 +300,7 @@ class _ExpressEditPageState extends State<ExpressEditPage> {
             ),
             const Icon(
               Icons.chevron_right,
-              size: 20,
+              size: 18,
               color: Color(0xFFC7C7CC),
             ),
           ],
@@ -231,6 +310,13 @@ class _ExpressEditPageState extends State<ExpressEditPage> {
   }
 
   Widget _buildFormCard() {
+    final sourceChips = <String>[
+      ..._platforms.map((p) => p.name),
+      if (_selectedSource.isNotEmpty &&
+          !_platforms.any((p) => p.name == _selectedSource))
+        _selectedSource,
+    ];
+
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
@@ -238,6 +324,7 @@ class _ExpressEditPageState extends State<ExpressEditPage> {
         border: Border.all(color: const Color(0xFFE1E1E1)),
       ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _buildTextField(
             controller: _nameController,
@@ -257,6 +344,66 @@ class _ExpressEditPageState extends State<ExpressEditPage> {
             hint: '如 菜鸟驿站-XX店',
           ),
           _buildDivider(),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  '来源平台',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: Color(0xFF8E8E93),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: sourceChips.map((name) {
+                    final selected = _selectedSource == name;
+                    return GestureDetector(
+                      onTap: () {
+                        setState(() {
+                          _selectedSource = selected ? '' : name;
+                        });
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: selected
+                              ? const Color(0xFF333333)
+                              : const Color(0xFFF5F5F5),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: selected
+                                ? const Color(0xFF333333)
+                                : const Color(0xFFE1E1E1),
+                          ),
+                        ),
+                        child: Text(
+                          name,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: selected
+                                ? FontWeight.w600
+                                : FontWeight.normal,
+                            color: selected
+                                ? Colors.white
+                                : const Color(0xFF333333),
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ],
+            ),
+          ),
+          _buildDivider(),
           _buildTextField(
             controller: _phoneTailController,
             label: '手机尾号',
@@ -266,6 +413,13 @@ class _ExpressEditPageState extends State<ExpressEditPage> {
               FilteringTextInputFormatter.digitsOnly,
               LengthLimitingTextInputFormatter(4),
             ],
+          ),
+          _buildDivider(),
+          _buildTextField(
+            controller: _noteController,
+            label: '备注',
+            hint: '可选，如 物品内容、贵重物品',
+            maxLines: 2,
           ),
         ],
       ),

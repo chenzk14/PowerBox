@@ -23,6 +23,7 @@ class MainActivity : FlutterFragmentActivity() {
     private val BATTERY_CHANNEL = "com.powerbox.app/battery"
     private val TASK_CHANNEL = "com.powerbox.app/task"
     private val KEEPALIVE_CHANNEL = "com.powerbox.app/keepalive"
+    private val EXPRESS_CHANNEL = "com.powerbox.app/express"
     private val ACTION_EXPRESS = "com.powerbox.app.SHORTCUT_EXPRESS"
 
     /** 与 BatteryMonitorService 共用的原生偏好 */
@@ -164,6 +165,59 @@ class MainActivity : FlutterFragmentActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        // 快递来源平台跳转通道
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, EXPRESS_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "openExpressApp" -> {
+                        val packageName = call.argument<String>("packageName")?.trim().orEmpty()
+                        val deepLink = call.argument<String>("deepLink")?.trim().orEmpty()
+                        result.success(openExpressApp(packageName, deepLink))
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    /**
+     * 三级降级打开快递来源 App：
+     * 1. 优先尝试 DeepLink + 指定包名直达内部页面；
+     * 2. 失败则降级为直接启动目标 App 主界面；
+     * 3. 仍未找到则返回 not_installed。
+     */
+    private fun openExpressApp(packageName: String, deepLink: String): Map<String, String> {
+        if (packageName.isEmpty()) {
+            return mapOf("status" to "invalid", "message" to "未配置应用包名")
+        }
+
+        if (deepLink.isNotEmpty()) {
+            try {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(deepLink)).apply {
+                    setPackage(packageName)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (intent.resolveActivity(packageManager) != null) {
+                    startActivity(intent)
+                    return mapOf("status" to "deeplink")
+                }
+            } catch (_: Exception) {
+                // DeepLink 失效时继续降级到主界面
+            }
+        }
+
+        try {
+            val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
+            if (launchIntent != null) {
+                launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(launchIntent)
+                return mapOf("status" to "main")
+            }
+        } catch (_: Exception) {
+            // 启动失败按未安装处理
+        }
+
+        return mapOf("status" to "not_installed")
     }
 
     /** 处理来自桌面快捷方式的 Intent */

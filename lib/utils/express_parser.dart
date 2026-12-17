@@ -1,3 +1,4 @@
+import '../models/express_model.dart';
 import '../models/express_parse_rule.dart';
 
 /// 快递短信/通知文本解析结果
@@ -8,6 +9,7 @@ class ExpressParseResult {
   final String name;
   final String code;
   final String station;
+  final String source;
   final String address;
   final String phoneTail;
   final String? usedRuleName;
@@ -16,18 +18,25 @@ class ExpressParseResult {
     this.name = '',
     this.code = '',
     this.station = '',
+    this.source = '',
     this.address = '',
     this.phoneTail = '',
     this.usedRuleName,
   });
 
   bool get isEmpty =>
-      name.isEmpty && code.isEmpty && station.isEmpty && address.isEmpty && phoneTail.isEmpty;
+      name.isEmpty &&
+      code.isEmpty &&
+      station.isEmpty &&
+      source.isEmpty &&
+      address.isEmpty &&
+      phoneTail.isEmpty;
 
   ExpressParseResult copyWith({
     String? name,
     String? code,
     String? station,
+    String? source,
     String? address,
     String? phoneTail,
     String? usedRuleName,
@@ -36,6 +45,7 @@ class ExpressParseResult {
       name: name ?? this.name,
       code: code ?? this.code,
       station: station ?? this.station,
+      source: source ?? this.source,
       address: address ?? this.address,
       phoneTail: phoneTail ?? this.phoneTail,
       usedRuleName: usedRuleName ?? this.usedRuleName,
@@ -75,6 +85,39 @@ ExpressParseResult parseExpressText(String raw) {
   return parseExpressTextWithRules(raw, const []);
 }
 
+/// 根据平台配置从文本中推断快递来源平台名称
+String inferExpressSource(String text, List<ExpressPlatform> platforms) {
+  if (text.trim().isEmpty || platforms.isEmpty) return '';
+  final enabled = platforms.where((p) => p.enabled).toList();
+  final lower = text.toLowerCase();
+
+  // 优先匹配平台名称本身
+  for (final platform in enabled) {
+    if (platform.name.isNotEmpty && lower.contains(platform.name.toLowerCase())) {
+      return platform.name;
+    }
+  }
+
+  // 其次按关键词长度降序匹配（更具体的关键词优先）
+  final candidates = <({String platformName, String keyword})>[];
+  for (final platform in enabled) {
+    for (final kw in platform.keywords) {
+      final trimmed = kw.trim();
+      if (trimmed.isNotEmpty) {
+        candidates.add((platformName: platform.name, keyword: trimmed));
+      }
+    }
+  }
+  candidates.sort((a, b) => b.keyword.length.compareTo(a.keyword.length));
+
+  for (final item in candidates) {
+    if (lower.contains(item.keyword.toLowerCase())) {
+      return item.platformName;
+    }
+  }
+  return '';
+}
+
 /// 带自定义规则的解析入口。
 ///
 /// 策略：
@@ -85,8 +128,9 @@ ExpressParseResult parseExpressText(String raw) {
 /// 4. 所有自定义规则都不匹配时，完全使用内置规则。
 ExpressParseResult parseExpressTextWithRules(
   String raw,
-  List<ExpressParseRule> rules,
-) {
+  List<ExpressParseRule> rules, {
+  List<ExpressPlatform> platforms = const [],
+}) {
   if (raw.trim().isEmpty) return const ExpressParseResult();
 
   final text = raw.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
@@ -95,7 +139,8 @@ ExpressParseResult parseExpressTextWithRules(
   final body = text.replaceAll(RegExp(r'【[^】]*】'), ' ');
 
   // 先尝试内置规则，作为补全用的基础结果
-  final builtin = _parseBuiltin(text, body);
+  final inferredSource = inferExpressSource(text, platforms);
+  final builtin = _parseBuiltin(text, body).copyWith(source: inferredSource);
 
   // 按优先级遍历启用的自定义规则
   final enabledRules = rules.where((r) => r.enabled).toList()
@@ -120,6 +165,7 @@ ExpressParseResult parseExpressTextWithRules(
         station: ruleResult.station.isNotEmpty
             ? ruleResult.station
             : builtin.station,
+        source: builtin.source,
         address: ruleResult.address.isNotEmpty
             ? ruleResult.address
             : builtin.address,

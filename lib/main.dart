@@ -5,6 +5,7 @@ import 'pages/express/express_page.dart';
 import 'pages/check_in/home_page.dart';
 import 'pages/password/password_manager_page.dart';
 import 'services/battery_widget_service.dart';
+import 'services/express_clipboard_service.dart';
 import 'services/shortcut_service.dart';
 import 'services/update_service.dart';
 
@@ -112,15 +113,34 @@ class MainPage extends StatefulWidget {
   _MainPageState createState() => _MainPageState();
 }
 
-class _MainPageState extends State<MainPage> {
+class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   int _currentIndex = 0;
   final GlobalKey<PasswordManagerPageState> _passwordKey = GlobalKey();
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     // 启动时自动检查更新
     _checkUpdateOnStartup();
+    // 启动时检测剪贴板快递信息，识别到则弹窗
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ExpressClipboardService.checkAndOpenEdit(context);
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // 从其他 App（如短信）复制后切回来时也检测一次
+    if (state == AppLifecycleState.resumed && mounted) {
+      ExpressClipboardService.checkAndOpenEdit(context);
+    }
   }
 
   /// 启动时检查更新

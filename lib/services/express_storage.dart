@@ -12,6 +12,7 @@ import 'secret_key_store.dart';
 class ExpressStorage {
   static const String _expressKey = 'express_entries';
   static const String _expressRulesKey = 'express_parse_rules';
+  static const String _expressPlatformsKey = 'express_platforms';
   static const String _encryptionKeyKey = 'express_encryption_key';
   static const String _encryptionIvKey = 'express_encryption_iv';
 
@@ -254,5 +255,57 @@ class ExpressStorage {
         priority: 100,
       ),
     ];
+  }
+
+  // ========== 快递来源平台配置（明文存储，支持自定义跳转链接） ==========
+
+  static Future<List<ExpressPlatform>> loadPlatforms() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_expressPlatformsKey);
+    if (raw == null || raw.isEmpty) {
+      final defaults = ExpressPlatform.defaults();
+      await _writePlatforms(prefs, defaults);
+      return defaults;
+    }
+
+    try {
+      final jsonData = json.decode(raw) as List<dynamic>;
+      final list = jsonData
+          .map((e) => ExpressPlatform.fromJson(e as Map<String, dynamic>))
+          .where((e) => e.id.isNotEmpty && e.name.isNotEmpty)
+          .toList();
+      if (list.isEmpty) {
+        final defaults = ExpressPlatform.defaults();
+        await _writePlatforms(prefs, defaults);
+        return defaults;
+      }
+      return list;
+    } catch (e) {
+      print('加载快递平台配置失败: $e');
+      return ExpressPlatform.defaults();
+    }
+  }
+
+  static Future<List<ExpressPlatform>> loadEnabledPlatforms() async {
+    final list = await loadPlatforms();
+    return list.where((p) => p.enabled).toList();
+  }
+
+  static Future<void> savePlatforms(List<ExpressPlatform> platforms) async {
+    final prefs = await SharedPreferences.getInstance();
+    await _writePlatforms(prefs, platforms);
+  }
+
+  static Future<void> resetPlatforms() async {
+    final prefs = await SharedPreferences.getInstance();
+    await _writePlatforms(prefs, ExpressPlatform.defaults());
+  }
+
+  static Future<void> _writePlatforms(
+    SharedPreferences prefs,
+    List<ExpressPlatform> platforms,
+  ) async {
+    final jsonData = platforms.map((e) => e.toJson()).toList();
+    await prefs.setString(_expressPlatformsKey, json.encode(jsonData));
   }
 }

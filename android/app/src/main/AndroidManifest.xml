@@ -22,6 +22,17 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- 开机后启动电池监控服务 -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- Android 11+ 包可见性声明：用于快递来源平台一键跳转 -->
+    <queries>
+        <package android:name="com.taobao.taobao" />
+        <package android:name="com.jingdong.app.mall" />
+        <package android:name="com.xunmeng.pinduoduo" />
+        <package android:name="com.cainiao.wireless" />
+        <package android:name="com.ss.android.ugc.aweme" />
+        <package android:name="com.shizhuang.duapp" />
+        <package android:name="com.xingin.xhs" />
+    </queries>
     
     <application
         android:label="PowerBox"
