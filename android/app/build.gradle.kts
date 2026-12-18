@@ -3,6 +3,10 @@ import java.util.Properties
 
 plugins {
     id("com.android.application")
+    // Flutter 3.50.3 迁移器默认写入 android.builtInKotlin=false（兼容旧插件），
+    // 因此 app 仍需应用 kotlin-android 插件；待所有插件支持内置 Kotlin 后再移除
+    // 原注释：AGP 9.3.1 默认启用 AGP 内置 Kotlin 支持，不再单独应用 kotlin-android
+    // id("kotlin-android")
     id("kotlin-android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
@@ -19,7 +23,10 @@ android {
     namespace = "com.powerbox.app"
     compileSdk = flutter.compileSdkVersion
     //ndkVersion = flutter.ndkVersion
-    ndkVersion = "27.0.12077973"
+    // Flutter 3.50.3 及新版 Android 插件要求 NDK 28.2.13676358；
+    // 原 NDK 27 在 AAR metadata 校验时提示不一致，故升级（NDK 向下兼容）
+    // ndkVersion = "27.0.12077973"
+    ndkVersion = "28.2.13676358"
 
     signingConfigs {
         if (keystorePropertiesFile.exists()) {
@@ -33,13 +40,14 @@ android {
     }
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_11
-        targetCompatibility = JavaVersion.VERSION_11
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_11.toString()
-    }
+    // Kotlin 的 jvmTarget 已迁移到顶层的 kotlin.compilerOptions（AGP 9 / KGP 2.4）
+    // kotlinOptions {
+    //     jvmTarget = JavaVersion.VERSION_11.toString()
+    // }
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
@@ -74,6 +82,13 @@ android {
                 debugSymbolLevel = "NONE"
             }
         }
+    }
+}
+
+// 使用 AGP 9 内置 Kotlin 的 compilerOptions DSL 设置 jvmTarget
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
 }
 

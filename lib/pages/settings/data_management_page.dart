@@ -373,6 +373,7 @@ class DataManagementPageState extends State<DataManagementPage>
     });
 
     try {
+      // file_picker 维持在 10.x：11+ 要求 AGP 9 内置 Kotlin，与当前旧插件生态不兼容
       final result = await FilePicker.platform.pickFiles(
         type: FileType.any,
         allowMultiple: false,
